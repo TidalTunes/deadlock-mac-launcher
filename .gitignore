@@ -1,0 +1,4 @@
+/.runtime
+*.app/
+.DS_Store
+*.log
