@@ -47,4 +47,4 @@ export WINDOWS_STEAM_RUNTIME="$runtime"
 
 guard_idle_runtime
 install_runtime
-install_apps
+install_steam_app

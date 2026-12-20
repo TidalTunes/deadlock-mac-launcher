@@ -2,8 +2,6 @@ import AppKit
 import Darwin
 
 let files = FileManager.default
-let opensLibrary = Bundle.main.bundleIdentifier == "local.deadlock.windows-steam"
-let appName = opensLibrary ? "Windows Steam" : "Deadlock"
 let runtime = files.homeDirectoryForCurrentUser.appendingPathComponent(
     "Library/Application Support/Deadlock Launcher", isDirectory: true
 )
@@ -38,7 +36,7 @@ func showLaunchError(_ message: String) -> Never {
 
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = "\(appName) couldn’t start"
+    alert.messageText = "Windows Steam couldn’t start"
     alert.informativeText = message
     alert.addButton(withTitle: "OK")
     alert.runModal()
@@ -57,16 +55,6 @@ guard let steamExecutable = steamExecutables.first(where: isWindowsExecutable) e
 
 let steamDirectory = steamExecutable.deletingLastPathComponent()
 let steam = "C:\\" + steamDirectory.deletingLastPathComponent().lastPathComponent + "\\Steam\\" + steamExecutable.lastPathComponent
-let game = steamDirectory.appendingPathComponent("steamapps/common/Deadlock/game/bin/win64/deadlock.exe")
-let gameInstalled = files.isReadableFile(atPath: game.path)
-let steamArguments: [String]
-if opensLibrary {
-    steamArguments = ["--", "steam://open/games"]
-} else if gameInstalled {
-    steamArguments = ["-applaunch", "1422450", "-dx11"]
-} else {
-    steamArguments = ["steam://install/1422450"]
-}
 
 let logURL = runtime.appendingPathComponent("launcher.log")
 let logDescriptor = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
@@ -74,25 +62,6 @@ guard logDescriptor >= 0 else {
     showLaunchError("Couldn’t open the launch log at \(logURL.path).")
 }
 let log = FileHandle(fileDescriptor: logDescriptor, closeOnDealloc: true)
-
-func steamIsRunning() -> Bool? {
-    let probe = Process()
-    probe.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-    probe.arguments = ["-w", "-t", "-a", "-d", "txt", "--", steamExecutable.path]
-    probe.standardOutput = FileHandle.nullDevice
-    let errors = Pipe()
-    probe.standardError = errors
-    do {
-        try probe.run()
-    } catch {
-        return nil
-    }
-    let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
-    probe.waitUntilExit()
-    guard probe.terminationReason == .exit else { return nil }
-    if probe.terminationStatus == 0 { return true }
-    return probe.terminationStatus == 1 && diagnostics.isEmpty ? false : nil
-}
 
 let launchLockURL = runtime.appendingPathComponent("steam-launch.lock")
 let launchLock = open(launchLockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -119,21 +88,10 @@ guard futimens(launchLock, nil) == 0 else {
 }
 
 let keepOpen = runtime.appendingPathComponent("steam-keep-open")
-var monitorSteam = opensLibrary
-if opensLibrary {
-    do {
-        try Data().write(to: keepOpen, options: .atomic)
-    } catch {
-        showSessionError("Couldn’t keep the Windows Steam Library open. \(error.localizedDescription)")
-    }
-} else if gameInstalled && steamIsRunning() == false {
-    // A recent Library request may still be starting the Steam process.
-    if let marker = try? keepOpen.resourceValues(forKeys: [.contentModificationDateKey]),
-       let modified = marker.contentModificationDate,
-       Date().timeIntervalSince(modified) >= 30 {
-        try? files.removeItem(at: keepOpen)
-    }
-    monitorSteam = !files.fileExists(atPath: keepOpen.path)
+do {
+    try Data().write(to: keepOpen, options: .atomic)
+} catch {
+    showSessionError("Couldn’t keep the Windows Steam Library open. \(error.localizedDescription)")
 }
 
 let launcher = Process()
@@ -141,7 +99,7 @@ var wineEnvironment = ProcessInfo.processInfo.environment
 wineEnvironment["WINDOWS_STEAM_RUNTIME"] = runtime.path
 launcher.environment = wineEnvironment
 launcher.executableURL = runner
-launcher.arguments = [steam, "-cef-disable-gpu"] + steamArguments
+launcher.arguments = [steam, "-cef-disable-gpu", "--", "steam://open/games"]
 launcher.currentDirectoryURL = steamDirectory
 launcher.standardInput = FileHandle.nullDevice
 launcher.standardOutput = log
@@ -163,27 +121,25 @@ if finished.wait(timeout: .now() + 2) == .success {
     }
 }
 
-if monitorSteam {
-    let wineServer = runtime.appendingPathComponent("engine-10/wswine.bundle/bin/wineserver")
-    let monitorLock = opensLibrary ? "steam-library-watch.lock" : "steam-idle.lock"
-    let monitor = Process()
-    monitor.environment = wineEnvironment
-    monitor.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
-    monitor.arguments = [
-        "-s", "-k", "-t", opensLibrary ? "10" : "0", runtime.appendingPathComponent(monitorLock).path,
-        "/bin/sh", idleMonitor.path,
-        opensLibrary ? "library" : "deadlock", "watch", runner.path, steam,
-        steamExecutable.path, game.path, wineServer.path,
-        launchLockURL.path, keepOpen.path,
-    ]
-    monitor.standardInput = FileHandle.nullDevice
-    monitor.standardOutput = log
-    monitor.standardError = log
+let wineServer = runtime.appendingPathComponent("engine-10/wswine.bundle/bin/wineserver")
+let monitorLock = runtime.appendingPathComponent("steam-library-watch.lock")
+// The watcher accounts for older Deadlock activity records in shared Steam libraries.
+let legacyGame = steamDirectory.appendingPathComponent("steamapps/common/Deadlock/game/bin/win64/deadlock.exe")
+let monitor = Process()
+monitor.environment = wineEnvironment
+monitor.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
+monitor.arguments = [
+    "-s", "-k", "-t", "10", monitorLock.path,
+    "/bin/sh", idleMonitor.path, "library", "watch", runner.path, steam,
+    steamExecutable.path, legacyGame.path, wineServer.path, launchLockURL.path, keepOpen.path,
+]
+monitor.standardInput = FileHandle.nullDevice
+monitor.standardOutput = log
+monitor.standardError = log
 
-    do {
-        try monitor.run()
-    } catch {
-        let message = "Couldn’t monitor the Windows Steam session. \(error.localizedDescription)\n"
-        try? log.write(contentsOf: Data(message.utf8))
-    }
+do {
+    try monitor.run()
+} catch {
+    let message = "Couldn’t monitor the Windows Steam session. \(error.localizedDescription)\n"
+    try? log.write(contentsOf: Data(message.utf8))
 }

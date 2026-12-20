@@ -34,13 +34,12 @@ notarize_app() {
 }
 
 "$source_dir/build.sh" "$stage/build"
-for app in 'Windows Steam.app' 'Deadlock.app'; do
-    /usr/bin/codesign --verify --strict "$stage/build/$app"
-    if [[ -n $notary_profile ]]; then
-        notarize_app "$stage/build/$app"
-    fi
-    /usr/bin/ditto "$stage/build/$app" "$payload_dir/$app"
-done
+launcher_app="$stage/build/Windows Steam.app"
+/usr/bin/codesign --verify --strict "$launcher_app"
+if [[ -n $notary_profile ]]; then
+    notarize_app "$launcher_app"
+fi
+/usr/bin/ditto "$launcher_app" "$payload_dir/Windows Steam.app"
 /bin/cp "$source_dir/install-main.sh" "$source_dir/install-runtime.sh" "$source_dir/install-apps.sh" "$payload_dir/"
 /usr/bin/ditto -c -k --keepParent "$payload_dir" "$stage/Windows-Steam-Mac.zip"
 payload_sha=$(/usr/bin/shasum -a 256 "$stage/Windows-Steam-Mac.zip" | /usr/bin/cut -d ' ' -f 1)

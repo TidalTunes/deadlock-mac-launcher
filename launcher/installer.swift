@@ -11,7 +11,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         defer: false
     )
     private let heading = NSTextField(labelWithString: "Windows Steam Setup")
-    private let summary = NSTextField(wrappingLabelWithString: "Install or repair Windows Steam and the Deadlock shortcut on this Mac.")
+    private let summary = NSTextField(wrappingLabelWithString: "Install or repair Windows Steam on this Mac.")
     private let phase = NSTextField(labelWithString: "Ready to start")
     private let spinner = NSProgressIndicator()
     private let details = NSTextView()
