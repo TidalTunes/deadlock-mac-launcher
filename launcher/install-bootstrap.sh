@@ -41,7 +41,7 @@ if [ -n "$archive" ]; then
     /bin/cp "$archive" "$asset" || fail 'Could not read the installer package. Download a fresh copy from GitHub.'
 else
     say 'Downloading Windows Steam launcher…'
-    /usr/bin/curl --fail --location --proto '=https' --tlsv1.2 --retry 2 --connect-timeout 20 --speed-time 30 --speed-limit 1024 \
+    /usr/bin/curl -q --fail --location --proto '=https' --tlsv1.2 --retry 2 --connect-timeout 20 --max-time 120 --speed-time 30 --speed-limit 1024 \
         --progress-bar --output "$asset" "$release_url/Windows-Steam-Mac.zip" || fail 'Could not download the launcher. Check your connection and run the installer again.'
 fi
 printf '%s  %s\n' "$payload_sha" "$asset" | /usr/bin/shasum -a 256 -c --status || fail 'The installer package did not match this release. Download a fresh copy from GitHub.'

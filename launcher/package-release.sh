@@ -9,6 +9,12 @@ release_tag=$1
 /bin/mkdir -p "$2"
 destination=$(cd "$2" && pwd -P)
 source_dir=$(cd "$(dirname "$0")" && pwd -P)
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_dir/Info.plist")
+build_number=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$source_dir/Info.plist")
+if [[ $release_tag != "v$version" ]]; then
+    printf 'Release tag %s must match the launcher version v%s in Info.plist.\n' "$release_tag" "$version" >&2
+    exit 1
+fi
 stage=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/windows-steam-release.XXXXXXXX")
 trap '/bin/rm -rf "$stage"' EXIT
 payload_dir="$stage/payload"
@@ -50,7 +56,7 @@ payload_sha=$(/usr/bin/shasum -a 256 "$stage/Windows-Steam-Mac.zip" | /usr/bin/c
 installer="$stage/Windows Steam Installer.app"
 /bin/mkdir -p "$installer/Contents/MacOS" "$installer/Contents/Resources"
 /bin/cp "$source_dir/installer-Info.plist" "$installer/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${release_tag#v}" "$installer/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" -c "Add :CFBundleVersion string $build_number" "$installer/Contents/Info.plist"
 /bin/cp "$stage/Windows-Steam-Mac.zip" "$stage/install.sh" "$installer/Contents/Resources/"
 # An Intel setup app lets macOS handle first-time Rosetta setup and consent natively.
 /usr/bin/xcrun swiftc -O -target x86_64-apple-macos15.0 -module-cache-path "$stage/swift-modules" "$source_dir/installer.swift" \

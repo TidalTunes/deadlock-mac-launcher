@@ -12,8 +12,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     )
     private let heading = NSTextField(labelWithString: "Windows Steam Setup")
     private let summary = NSTextField(wrappingLabelWithString: "Install or repair Windows Steam on this Mac.")
-    private let phase = NSTextField(labelWithString: "Ready to start")
+    private let phase = NSTextField(wrappingLabelWithString: "Ready to start")
     private let spinner = NSProgressIndicator()
+    private let downloadProgress = NSProgressIndicator()
     private let details = NSTextView()
     private let scroll = NSScrollView()
     private let quitItem = NSMenuItem(title: "Quit Windows Steam Setup", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -27,10 +28,10 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var transcript: URL?
     private var transcriptReader: FileHandle?
     private var pendingOutput = Data()
+    private var reportedFailure: String?
 
     private let userFolder = FileManager.default.homeDirectoryForCurrentUser
     private var installedApp: URL { userFolder.appendingPathComponent("Applications/Windows Steam.app") }
-    private var installLog: URL { userFolder.appendingPathComponent("Library/Application Support/Deadlock Launcher/install.log") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenu()
@@ -82,12 +83,20 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         summary.font = .systemFont(ofSize: 13)
         summary.textColor = .secondaryLabelColor
         phase.font = .systemFont(ofSize: 13, weight: .medium)
-        phase.lineBreakMode = .byTruncatingTail
+        phase.setContentCompressionResistancePriority(.required, for: .vertical)
 
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         spinner.setAccessibilityLabel("Installation in progress")
+
+        downloadProgress.style = .bar
+        downloadProgress.controlSize = .small
+        downloadProgress.isIndeterminate = false
+        downloadProgress.minValue = 0
+        downloadProgress.maxValue = 100
+        downloadProgress.isHidden = true
+        downloadProgress.setAccessibilityLabel("Download progress")
 
         details.isEditable = false
         details.isSelectable = true
@@ -116,7 +125,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         buttons.alignment = .centerY
         buttons.spacing = 8
 
-        let stack = NSStackView(views: [heading, summary, statusRow, scroll, buttons])
+        let stack = NSStackView(views: [heading, summary, statusRow, downloadProgress, scroll, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 11
@@ -127,6 +136,8 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let content = NSView()
         content.addSubview(stack)
         window.contentView = content
+        let detailsHeight = scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140)
+        detailsHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
@@ -134,8 +145,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -23),
             summary.widthAnchor.constraint(equalTo: stack.widthAnchor),
             statusRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            downloadProgress.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140),
+            detailsHeight,
             buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         appendDetails(["Setup activity will appear here."])
@@ -148,9 +160,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func closeWindow() { window.performClose(nil) }
 
     @objc private func showLog() {
-        let destination = FileManager.default.isReadableFile(atPath: installLog.path) ? installLog : transcript
-        if let destination {
-            NSWorkspace.shared.activateFileViewerSelecting([destination])
+        guard let transcript else { return }
+        if !NSWorkspace.shared.open(transcript) {
+            NSWorkspace.shared.activateFileViewerSelecting([transcript])
         }
     }
 
@@ -166,17 +178,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         discardTranscript()
         details.string = ""
         pendingOutput.removeAll(keepingCapacity: true)
-        guard let script = Bundle.main.url(forResource: "install", withExtension: "sh"),
-              let archive = Bundle.main.url(forResource: "Windows-Steam-Mac", withExtension: "zip") else {
-            finishInstall(success: false, message: "This copy is missing setup files. Download Windows Steam Setup again.")
-            return
-        }
-
-        let worker = Process()
-        worker.executableURL = URL(fileURLWithPath: "/bin/bash")
-        worker.arguments = [script.path, "--archive", archive.path]
-        worker.currentDirectoryURL = Bundle.main.resourceURL
-        worker.standardInput = FileHandle.nullDevice
+        reportedFailure = nil
 
         do {
             let files = FileManager.default
@@ -186,6 +188,17 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             transcript = url
             try Data().write(to: url, options: .withoutOverwriting)
             transcriptReader = try FileHandle(forReadingFrom: url)
+            guard let script = Bundle.main.url(forResource: "install", withExtension: "sh"),
+                  let archive = Bundle.main.url(forResource: "Windows-Steam-Mac", withExtension: "zip") else {
+                finishInstall(success: false, message: "This copy is missing setup files. Download the Windows Steam Installer again.")
+                return
+            }
+
+            let worker = Process()
+            worker.executableURL = URL(fileURLWithPath: "/bin/bash")
+            worker.arguments = [script.path, "--archive", archive.path]
+            worker.currentDirectoryURL = Bundle.main.resourceURL
+            worker.standardInput = FileHandle.nullDevice
             let writer = try FileHandle(forWritingTo: url)
             defer { try? writer.close() }
             // A file lets us display the worker's exit without waiting for every Wine descendant to close stdout.
@@ -195,7 +208,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let success = finished.terminationReason == .exit && finished.terminationStatus == 0
                 let code = finished.terminationStatus
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishInstall(success: success, message: success ? nil : "Setup exited with code \(code).")
+                    self?.finishInstall(success: success, message: success ? nil : "Setup exited with code \(code). Open the log for this attempt and try again.")
                 }
             }
             setInstalling()
@@ -227,16 +240,16 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         logPoll?.invalidate()
         logPoll = nil
         readOutput(final: true)
-        if let message { appendDetails([message]) }
         try? transcriptReader?.close()
         transcriptReader = nil
         process = nil
         spinner.stopAnimation(nil)
+        downloadProgress.isHidden = true
         closeButton.isEnabled = true
         quitItem.isEnabled = true
         window.standardWindowButton(.closeButton)?.isEnabled = true
         primaryButton.isEnabled = true
-        logButton.isHidden = transcript == nil && !FileManager.default.isReadableFile(atPath: installLog.path)
+        logButton.isHidden = !(transcript.map { FileManager.default.isReadableFile(atPath: $0.path) } ?? false)
 
         let appAvailable = FileManager.default.fileExists(atPath: installedApp.path)
         if success && appAvailable {
@@ -245,9 +258,21 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             primaryButton.title = "Open Windows Steam"
         } else {
             state = .failed
-            phase.stringValue = "Setup couldn’t finish"
             primaryButton.title = "Try Again"
-            if success { appendDetails(["Windows Steam.app is missing from your Applications folder."]) }
+            if let reportedFailure {
+                phase.stringValue = reportedFailure
+            } else {
+                let explanation = success ? "Windows Steam.app is missing from your Applications folder. Try setup again." :
+                    (message ?? "Setup couldn’t finish. Open the log for this attempt and try again.")
+                phase.stringValue = explanation
+                appendDetails([explanation])
+                if let transcript, let writer = try? FileHandle(forWritingTo: transcript) {
+                    defer { try? writer.close() }
+                    if (try? writer.seekToEnd()) != nil {
+                        try? writer.write(contentsOf: Data(("\n" + explanation + "\n").utf8))
+                    }
+                }
+            }
         }
     }
 
@@ -269,19 +294,32 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             start = pendingOutput.endIndex
         }
         pendingOutput.removeSubrange(..<start)
-        lines = lines.map {
-            $0.replacingOccurrences(of: "\u{001B}\\[[0-?]*[ -/]*[@-~]", with: "", options: .regularExpression)
+        let failurePrefix = "Windows Steam setup: "
+        let phasePrefixes = ["Opening ", "Downloading ", "Preparing ", "Installing ", "Copying ", "Building ", "Verifying ", "Extracting "]
+        var activity: [String] = []
+        for rawLine in lines {
+            let line = rawLine.replacingOccurrences(of: "\u{001B}\\[[0-?]*[ -/]*[@-~]", with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
-
-        if let latest = lines.last(where: { line in
-            ["Downloading ", "Preparing ", "Installing ", "Copying ", "Building ", "Verifying ", "Extracting "].contains { prefix in
-                line.hasPrefix(prefix)
+            if line.hasSuffix("%"),
+               let percentage = Double(line.dropLast().drop(while: { $0 == "#" || $0.isWhitespace })),
+               (0...100).contains(percentage) {
+                if phase.stringValue.hasPrefix("Downloading ") {
+                    downloadProgress.doubleValue = percentage
+                    downloadProgress.isHidden = false
+                }
+                continue
             }
-        }) {
-            phase.stringValue = latest
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            if reportedFailure == nil, line.hasPrefix(failurePrefix) {
+                reportedFailure = String(line.dropFirst(failurePrefix.count))
+            }
+            if phasePrefixes.contains(where: { line.hasPrefix($0) }) {
+                phase.stringValue = line
+                downloadProgress.isHidden = true
+            }
+            activity.append(line)
         }
-        appendDetails(lines)
+        appendDetails(activity)
     }
 
     private func appendDetails(_ lines: [String]) {

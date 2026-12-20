@@ -133,6 +133,7 @@ monitor.arguments = [
     "/bin/sh", idleMonitor.path, "library", "watch", runner.path, steam,
     steamExecutable.path, legacyGame.path, wineServer.path, launchLockURL.path, keepOpen.path,
 ]
+monitor.currentDirectoryURL = steamDirectory
 monitor.standardInput = FileHandle.nullDevice
 monitor.standardOutput = log
 monitor.standardError = log
