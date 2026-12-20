@@ -2,6 +2,8 @@ import AppKit
 import Darwin
 
 let files = FileManager.default
+let opensLibrary = Bundle.main.bundleIdentifier == "local.deadlock.windows-steam"
+let appName = opensLibrary ? "Windows Steam" : "Deadlock"
 let runtime = files.homeDirectoryForCurrentUser.appendingPathComponent(
     "Library/Application Support/Deadlock Launcher", isDirectory: true
 )
@@ -16,7 +18,7 @@ func showLaunchError(_ message: String) -> Never {
 
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = "Deadlock couldn’t start"
+    alert.messageText = "\(appName) couldn’t start"
     alert.informativeText = message
     alert.addButton(withTitle: "OK")
     alert.runModal()
@@ -27,21 +29,26 @@ guard let runner = Bundle.main.url(forResource: "run-wine", withExtension: "sh")
       let idleMonitor = Bundle.main.url(forResource: "stop-idle-steam", withExtension: "sh"),
       files.isExecutableFile(atPath: runner.path)
 else {
-    showLaunchError("A component of the Deadlock launcher is missing. Rebuild the application from the workspace.")
+    showLaunchError("A launcher component is missing. Rebuild the application from the workspace.")
 }
 guard let steamDirectory = steamDirectories.first(where: {
     files.isReadableFile(atPath: $0.appendingPathComponent("steam.exe").path)
 }) else {
-    showLaunchError("The Windows Steam client is missing from the local Deadlock setup.")
+    showLaunchError("Windows Steam is missing from the local Wine setup. See the runtime setup in the README.")
 }
 
 let steam = "C:\\" + steamDirectory.deletingLastPathComponent().lastPathComponent + "\\Steam\\steam.exe"
 let steamExecutable = steamDirectory.appendingPathComponent("steam.exe")
 let game = steamDirectory.appendingPathComponent("steamapps/common/Deadlock/game/bin/win64/deadlock.exe")
 let gameInstalled = files.isReadableFile(atPath: game.path)
-let steamArguments = gameInstalled
-    ? ["-applaunch", "1422450", "-dx11"]
-    : ["steam://install/1422450"]
+let steamArguments: [String]
+if opensLibrary {
+    steamArguments = ["--", "steam://open/games"]
+} else if gameInstalled {
+    steamArguments = ["-applaunch", "1422450", "-dx11"]
+} else {
+    steamArguments = ["steam://install/1422450"]
+}
 
 let logURL = runtime.appendingPathComponent("launcher.log")
 let logDescriptor = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
@@ -49,6 +56,67 @@ guard logDescriptor >= 0 else {
     showLaunchError("Couldn’t open the launch log at \(logURL.path).")
 }
 let log = FileHandle(fileDescriptor: logDescriptor, closeOnDealloc: true)
+
+func steamIsRunning() -> Bool? {
+    let probe = Process()
+    probe.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+    probe.arguments = ["-w", "-t", "-a", "-d", "txt", "--", steamExecutable.path]
+    probe.standardOutput = FileHandle.nullDevice
+    let errors = Pipe()
+    probe.standardError = errors
+    do {
+        try probe.run()
+    } catch {
+        return nil
+    }
+    let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
+    probe.waitUntilExit()
+    guard probe.terminationReason == .exit else { return nil }
+    if probe.terminationStatus == 0 { return true }
+    return probe.terminationStatus == 1 && diagnostics.isEmpty ? false : nil
+}
+
+let launchLockURL = runtime.appendingPathComponent("steam-launch.lock")
+let launchLock = open(launchLockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+guard launchLock >= 0 else {
+    showLaunchError("Couldn’t coordinate access to the Windows Steam session.")
+}
+
+func showSessionError(_ message: String) -> Never {
+    close(launchLock)
+    showLaunchError(message)
+}
+
+defer { close(launchLock) }
+let lockDeadline = ProcessInfo.processInfo.systemUptime + 8
+while flock(launchLock, LOCK_EX | LOCK_NB) != 0 {
+    guard errno == EWOULDBLOCK || errno == EINTR,
+          ProcessInfo.processInfo.systemUptime < lockDeadline else {
+        showSessionError("Windows Steam is busy starting or stopping. Try opening the app again in a moment.")
+    }
+    Thread.sleep(forTimeInterval: 0.1)
+}
+guard futimens(launchLock, nil) == 0 else {
+    showSessionError("Couldn’t record the Windows Steam launch request.")
+}
+
+let keepOpen = runtime.appendingPathComponent("steam-keep-open")
+var monitorSteam = false
+if opensLibrary {
+    do {
+        try Data().write(to: keepOpen, options: .atomic)
+    } catch {
+        showSessionError("Couldn’t keep the Windows Steam Library open. \(error.localizedDescription)")
+    }
+} else if gameInstalled && steamIsRunning() == false {
+    // A recent Library request may still be starting the Steam process.
+    if let marker = try? keepOpen.resourceValues(forKeys: [.contentModificationDateKey]),
+       let modified = marker.contentModificationDate,
+       Date().timeIntervalSince(modified) >= 30 {
+        try? files.removeItem(at: keepOpen)
+    }
+    monitorSteam = !files.fileExists(atPath: keepOpen.path)
+}
 
 let launcher = Process()
 launcher.executableURL = runner
@@ -64,23 +132,25 @@ launcher.terminationHandler = { _ in finished.signal() }
 do {
     try launcher.run()
 } catch {
-    showLaunchError("Couldn’t open the local Wine runtime. \(error.localizedDescription)")
+    showSessionError("Couldn’t open the local Wine runtime. \(error.localizedDescription)")
 }
 
 // Catch immediate failures without waiting for the Steam session to end.
 if finished.wait(timeout: .now() + 2) == .success {
     guard launcher.terminationReason == .exit, launcher.terminationStatus == 0 else {
-        showLaunchError("Wine exited with code \(launcher.terminationStatus). Check \(logURL.path) for details.")
+        showSessionError("Wine exited with code \(launcher.terminationStatus). Check \(logURL.path) for details.")
     }
 }
 
-if gameInstalled {
+if monitorSteam {
+    let wineServer = runtime.appendingPathComponent("engine-10/wswine.bundle/bin/wineserver")
     let monitor = Process()
     monitor.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
     monitor.arguments = [
         "-s", "-k", "-t", "0", runtime.appendingPathComponent("steam-idle.lock").path,
         "/bin/sh", idleMonitor.path,
-        runner.path, steam, steamExecutable.path, game.path,
+        "watch", runner.path, steam, steamExecutable.path, game.path, wineServer.path,
+        launchLockURL.path, keepOpen.path,
     ]
     monitor.standardInput = FileHandle.nullDevice
     monitor.standardOutput = log

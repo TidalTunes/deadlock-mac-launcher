@@ -14,4 +14,9 @@ export GST_REGISTRY="$runtime/gstreamer-registry.bin"
 export WINEDLLPATH_DXMT="$template/SharedSupport/renderer/dxmt/wine"
 export WINEDEBUG=${WINEDEBUG:--all}
 
-exec "$runtime/engine-10/wswine.bundle/bin/wine" "$@"
+wine_bin="$runtime/engine-10/wswine.bundle/bin"
+case ${1:-} in
+    --stop-wineserver) exec "$wine_bin/wineserver" -k2 ;;
+    --force-stop-wineserver) exec "$wine_bin/wineserver" -k9 ;;
+    *) exec "$wine_bin/wine" "$@" ;;
+esac

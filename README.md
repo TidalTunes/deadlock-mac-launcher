@@ -1,8 +1,10 @@
-# Deadlock Mac Launcher
+# Windows Steam Launcher for Mac
 
-A small macOS app that launches Valve’s Windows build of Deadlock through Steam. Sikarugir Wine runs the game under Rosetta, and the template’s bundled DXMT translates DirectX 11 to Metal. This setup was verified on an Apple M4 Pro running macOS 15.6.
+**Windows Steam.app** opens Valve’s Windows Steam Library so you can install, update, and launch games in Steam. **Deadlock.app** remains a one-click shortcut for Deadlock. Both apps use the same Windows Steam sign-in and library.
 
-## Build the app
+Sikarugir Wine runs the Windows software under Rosetta. The template’s bundled DXMT translates Direct3D 10 and 11 to Metal. Game compatibility varies. The runtime was first verified with Deadlock on an Apple M4 Pro running macOS 15.6. [Sikarugir](https://github.com/Sikarugir-App/Sikarugir) · [DXMT](https://github.com/3Shain/dxmt)
+
+## Build the apps
 
 Use the build script on an Apple silicon Mac with macOS 15 or later and the Xcode Command Line Tools.
 
@@ -10,11 +12,13 @@ Use the build script on an Apple silicon Mac with macOS 15 or later and the Xcod
 ./launcher/build.sh
 ```
 
-The script builds and locally signs `Deadlock.app` in the repository root. Open it there or copy it to `~/Applications`. It uses the Steam installation in `~/Library/Application Support/Deadlock Launcher`. After a game session ends, the launcher gives Steam Cloud a short grace period and asks that Windows Steam client to quit.
+The script builds and locally signs both apps in the repository root. Open them there or copy them to `~/Applications`. They share the runtime and Steam installation in `~/Library/Application Support/Deadlock Launcher`.
+
+Open **Windows Steam** to browse your Library. Use **Steam → Exit** in the Windows client to close that session. **Deadlock** opens directly with DirectX 11. After Deadlock exits, the shortcut gives Steam time to sync and closes a session it started when the default Steam library is idle. The cleanup also covers closing Steam’s window or quitting its process after a game. It gives Steam a chance to exit first and stops lingering Wine helpers in that session if needed. Opening **Windows Steam** keeps the shared session open for browsing, games, and downloads.
 
 ## Recreate the local runtime
 
-For a fresh setup, use Rosetta, a Steam account with access to Deadlock, and enough space for the game and its updates. The test installation used about 39 GB for the game alone.
+For a fresh setup, use Rosetta, a Steam account, and enough space for your games and their updates. The test installation used about 39 GB for Deadlock alone.
 
 Download these release assets and compare their SHA-256 hashes with `shasum -a 256 <file>` before extracting them.
 
@@ -38,6 +42,6 @@ cp SteamSetup.exe "$runtime/prefix/drive_c/SteamSetup.exe"
 ./launcher/run-wine.sh 'C:\SteamSetup.exe' /S
 ```
 
-Open `Deadlock.app`, sign in to Windows Steam, and install Deadlock. Once Steam finishes, open the app again to play. Launch diagnostics are saved to `launcher.log` in the local runtime directory.
+Open `Windows Steam.app`, sign in, then use your Library to install and play a game. For one-click Deadlock play, open `Deadlock.app` once Steam finishes installing it. Launch diagnostics are saved to `launcher.log` in the local runtime directory.
 
 The repository contains the launcher source and build instructions. Steam credentials, game files, and the downloaded runtime live on the Mac. The [Qabrix Deadlock compatibility project](https://github.com/Qabrix/deadlock-mac) informed the setup.
