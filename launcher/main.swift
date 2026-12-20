@@ -11,6 +11,26 @@ let drive = runtime.appendingPathComponent("prefix/drive_c", isDirectory: true)
 let steamDirectories = ["Program Files (x86)", "Program Files"].map {
     drive.appendingPathComponent("\($0)/Steam", isDirectory: true)
 }
+let steamExecutables = steamDirectories.flatMap { directory in
+    ["steam.exe", "Steam.exe"].map { directory.appendingPathComponent($0) }
+}
+
+func isWindowsExecutable(_ url: URL) -> Bool {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? handle.close() }
+    do {
+        guard let header = try handle.read(upToCount: 64), header.count == 64,
+              header.starts(with: [0x4d, 0x5a]) else { return false }
+        let offset = header[60..<64].enumerated().reduce(UInt64(0)) { offset, byte in
+            offset | (UInt64(byte.element) << (8 * byte.offset))
+        }
+        guard offset >= 64 else { return false }
+        try handle.seek(toOffset: offset)
+        return try handle.read(upToCount: 4) == Data([0x50, 0x45, 0, 0])
+    } catch {
+        return false
+    }
+}
 
 func showLaunchError(_ message: String) -> Never {
     let app = NSApplication.shared
@@ -29,16 +49,14 @@ guard let runner = Bundle.main.url(forResource: "run-wine", withExtension: "sh")
       let idleMonitor = Bundle.main.url(forResource: "stop-idle-steam", withExtension: "sh"),
       files.isExecutableFile(atPath: runner.path)
 else {
-    showLaunchError("A launcher component is missing. Rebuild the application from the workspace.")
+    showLaunchError("A launcher component is missing. Run the installer from the README to repair it.")
 }
-guard let steamDirectory = steamDirectories.first(where: {
-    files.isReadableFile(atPath: $0.appendingPathComponent("steam.exe").path)
-}) else {
-    showLaunchError("Windows Steam is missing from the local Wine setup. See the runtime setup in the README.")
+guard let steamExecutable = steamExecutables.first(where: isWindowsExecutable) else {
+    showLaunchError("Windows Steam is missing from the local Wine setup. Run the installer from the README to repair it.")
 }
 
-let steam = "C:\\" + steamDirectory.deletingLastPathComponent().lastPathComponent + "\\Steam\\steam.exe"
-let steamExecutable = steamDirectory.appendingPathComponent("steam.exe")
+let steamDirectory = steamExecutable.deletingLastPathComponent()
+let steam = "C:\\" + steamDirectory.deletingLastPathComponent().lastPathComponent + "\\Steam\\" + steamExecutable.lastPathComponent
 let game = steamDirectory.appendingPathComponent("steamapps/common/Deadlock/game/bin/win64/deadlock.exe")
 let gameInstalled = files.isReadableFile(atPath: game.path)
 let steamArguments: [String]
@@ -119,6 +137,9 @@ if opensLibrary {
 }
 
 let launcher = Process()
+var wineEnvironment = ProcessInfo.processInfo.environment
+wineEnvironment["WINDOWS_STEAM_RUNTIME"] = runtime.path
+launcher.environment = wineEnvironment
 launcher.executableURL = runner
 launcher.arguments = [steam, "-cef-disable-gpu"] + steamArguments
 launcher.currentDirectoryURL = steamDirectory
@@ -146,6 +167,7 @@ if monitorSteam {
     let wineServer = runtime.appendingPathComponent("engine-10/wswine.bundle/bin/wineserver")
     let monitorLock = opensLibrary ? "steam-library-watch.lock" : "steam-idle.lock"
     let monitor = Process()
+    monitor.environment = wineEnvironment
     monitor.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
     monitor.arguments = [
         "-s", "-k", "-t", opensLibrary ? "10" : "0", runtime.appendingPathComponent(monitorLock).path,

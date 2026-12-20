@@ -3,6 +3,8 @@ set -eu
 
 source_dir=$(cd "$(dirname "$0")" && pwd)
 workspace=$(dirname "$source_dir")
+output=${1:-"$workspace"}
+mkdir -p "$output"
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/deadlock-launcher.XXXXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
 
@@ -23,7 +25,7 @@ build_app() {
         -c "Set :CFBundleIdentifier $bundle_identifier" \
         -c "Set :CFBundleExecutable $app_name" "$plist"
     /usr/bin/codesign --force --sign - "$staged_app"
-    /usr/bin/ditto "$staged_app" "$workspace/$app_name.app"
+    /usr/bin/ditto "$staged_app" "$output/$app_name.app"
 }
 
 build_app Deadlock local.deadlock.launcher
