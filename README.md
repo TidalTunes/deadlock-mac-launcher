@@ -1,25 +1,24 @@
-# Windows Steam Launcher for Mac
+# Windows Steam for Mac
 
-This started as a way to play Deadlock on a Mac. It now runs Valve’s Windows Steam client through Wine, so you can install and play compatible Windows games from your Steam Library. **Deadlock.app** is still a one-click shortcut for Deadlock.
+Run Valve’s Windows Steam client on an Apple silicon Mac and play compatible Windows games from your Steam Library. The project started with Deadlock, which still has a direct-launch shortcut.
 
 ## Install
 
 You’ll need a Mac with an Apple chip, macOS 15 or later, a Steam account, and room for the games you want to install.
 
-1. Press **Command–Space**, type **Terminal**, and press **Return**.
-2. Copy the whole line below into Terminal and press **Return**. If Apple asks to install Rosetta, follow the prompt.
+1. Download [Windows-Steam-Installer.zip](https://github.com/TidalTunes/windows-steam-for-mac/releases/latest/download/Windows-Steam-Installer.zip) and open it in Downloads.
+2. Double-click **Windows Steam Installer**. If macOS asks to install Rosetta, follow the Apple prompt.
+3. Click **Install or Repair**. When setup finishes, click **Open Windows Steam**, then sign in and install a game from your Library.
 
-   ```sh
-   ( installer="$(/usr/bin/mktemp -t windows-steam)" && trap '/bin/rm -f "$installer"' EXIT && /usr/bin/curl -fsSL --proto '=https' https://github.com/TidalTunes/deadlock-mac-launcher/releases/latest/download/install.sh -o "$installer" && /bin/bash "$installer" )
-   ```
+macOS may ask for one-time approval on the first launch. If it blocks the installer, dismiss the alert, then go to **System Settings → Privacy & Security → Open Anyway**. Approve the installer you downloaded from this release. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
-3. Give setup a few minutes to download Windows Steam and let it update. When the sign-in window opens, sign in and install a game from your Library. Next time, open **Windows Steam** from Spotlight. Search for **Deadlock** to open it directly after Steam installs the game.
+Steam may update before the sign-in screen appears. Next time, open **Windows Steam** from Spotlight. Search for **Deadlock** to open it directly after Steam installs the game.
 
 After you exit your game, click **X** on the Windows Steam window or choose **Steam → Exit**. The launcher gives Steam time to sync and stops Wine if it lingers. Minimizing Steam keeps it open.
 
 ## Repair or update
 
-Close Windows Steam, then paste the same install command again. Setup reuses your existing Steam library and repairs missing components. It keeps backups of the app and runtime files it replaces. If setup says another app has the same name, move that app aside in Finder and run setup again.
+Close Windows Steam, open the latest **Windows Steam Installer**, and click **Install or Repair**. Setup reuses your existing Steam library and repairs missing components. It keeps backups of the app and runtime files it replaces. If setup says another app has the same name, move that app aside in Finder and try again.
 
 ## Compatibility and logs
 
@@ -29,4 +28,4 @@ The installer verifies its release archive and downloads specific versions of Wi
 
 ## Build from source
 
-On Apple silicon with the Xcode Command Line Tools installed, run `./launcher/build.sh` from the repository root. The source build uses the same local runtime as the release. To create installer assets, run `./launcher/package-release.sh v1.1.0 /path/to/output`.
+On Apple silicon with the Xcode Command Line Tools installed, run `./launcher/build.sh` from the repository root. The source build uses the same local runtime as the release. To create the installer ZIP and the command-line release assets, run `./launcher/package-release.sh v1.2.0 /path/to/output`. For a notarized release, set `WINDOWS_STEAM_SIGN_IDENTITY` to a Developer ID Application identity and `WINDOWS_STEAM_NOTARY_PROFILE` to a configured `notarytool` profile before packaging.

@@ -14,7 +14,7 @@ fail() { say "Windows Steam setup: $*" >&2; exit 1; }
 
 download() {
     /usr/bin/curl --fail --location --proto '=https' --tlsv1.2 --retry 2 --connect-timeout 20 --speed-time 30 --speed-limit 1024 \
-        --progress-bar --output "$2" "$1" || fail "Could not download ${2##*/}. Check your connection and paste the install command again."
+        --progress-bar --output "$2" "$1" || fail "Could not download ${2##*/}. Check your connection and try again."
 }
 
 verify_sha() {
@@ -30,7 +30,7 @@ guard_idle_runtime() {
         "$runtime/prefix/drive_c/Program Files/Steam/steam.exe" \
         "$runtime/prefix/drive_c/Program Files/Steam/Steam.exe"; do
         if [ -f "$component" ] && /usr/sbin/lsof -w -t -a -d txt -- "$component" >/dev/null 2>&1; then
-            fail 'Close your game and choose Steam → Exit in Windows Steam. Then paste the same install command again.'
+            fail 'Close your game and choose Steam → Exit in Windows Steam. Then try again.'
         fi
     done
 }

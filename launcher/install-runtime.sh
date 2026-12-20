@@ -165,8 +165,9 @@ adopt_legacy_runtime_prefix() {
     local checkout legacy location found= incoming steam_executable
     checkout=$(CDPATH='' cd -- "$(/usr/bin/dirname "$runner")/.." && pwd -P) || return 0
     # Only consider the earlier layout of this launcher, with its own Wine engine beside the prefix.
-    for legacy in "$PWD/.runtime" "$checkout/.runtime" "$HOME/deadlock-mac-launcher/.runtime" \
-        "$HOME/Desktop/deadlock-mac-launcher/.runtime" "$HOME/Desktop/Mac_Deadlock/.runtime"; do
+    for legacy in "$PWD/.runtime" "$checkout/.runtime" "$HOME/windows-steam-for-mac/.runtime" \
+        "$HOME/deadlock-mac-launcher/.runtime" "$HOME/Desktop/deadlock-mac-launcher/.runtime" \
+        "$HOME/Desktop/Mac_Deadlock/.runtime"; do
         [ ! -L "$legacy" ] && [ -d "$legacy/prefix" ] && [ ! -L "$legacy/prefix" ] || continue
         runtime_file_matches "$legacy/engine-10/wswine.bundle/version" 39dd4a67cc6e3557aa56fffc092683aa1eb1ae695ac70898aaf4ed7b18f17932 || continue
         runtime_prefix_ready "$legacy/prefix" && steam_executable=$(runtime_find_steam "$legacy/prefix") || continue
@@ -270,7 +271,7 @@ install_windows_steam() (
     fi
     if [ -L "$alternate" ] || [ -L "$drive/Program Files" ] ||
         [ -L "$drive/Program Files (x86)/Steam" ] || [ -L "$drive/Program Files (x86)" ]; then
-        fail "An existing Steam installation folder is redirected. Restore the original folder and paste the install command again."
+        fail "An existing Steam installation folder is redirected. Restore the original folder and try again."
     fi
     say "Downloading the verified Windows Steam installer from Valve."
     download 'https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe' "$stage/SteamSetup.exe" ||

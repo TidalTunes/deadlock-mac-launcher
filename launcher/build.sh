@@ -7,6 +7,7 @@ output=${1:-"$workspace"}
 mkdir -p "$output"
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/deadlock-launcher.XXXXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
+sign_identity=${WINDOWS_STEAM_SIGN_IDENTITY:-}
 
 /usr/bin/swiftc -O -target arm64-apple-macos15.0 -module-cache-path "$build_dir/module-cache" \
     "$source_dir/main.swift" -o "$build_dir/launcher"
@@ -24,7 +25,11 @@ build_app() {
     /usr/libexec/PlistBuddy -c "Set :CFBundleName $app_name" \
         -c "Set :CFBundleIdentifier $bundle_identifier" \
         -c "Set :CFBundleExecutable $app_name" "$plist"
-    /usr/bin/codesign --force --sign - "$staged_app"
+    if [ -n "$sign_identity" ]; then
+        /usr/bin/codesign --force --options runtime --timestamp --sign "$sign_identity" "$staged_app"
+    else
+        /usr/bin/codesign --force --sign - "$staged_app"
+    fi
     /usr/bin/ditto "$staged_app" "$output/$app_name.app"
 }
 
