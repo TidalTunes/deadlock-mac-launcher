@@ -101,7 +101,7 @@ guard futimens(launchLock, nil) == 0 else {
 }
 
 let keepOpen = runtime.appendingPathComponent("steam-keep-open")
-var monitorSteam = false
+var monitorSteam = opensLibrary
 if opensLibrary {
     do {
         try Data().write(to: keepOpen, options: .atomic)
@@ -144,12 +144,14 @@ if finished.wait(timeout: .now() + 2) == .success {
 
 if monitorSteam {
     let wineServer = runtime.appendingPathComponent("engine-10/wswine.bundle/bin/wineserver")
+    let monitorLock = opensLibrary ? "steam-library-watch.lock" : "steam-idle.lock"
     let monitor = Process()
     monitor.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
     monitor.arguments = [
-        "-s", "-k", "-t", "0", runtime.appendingPathComponent("steam-idle.lock").path,
+        "-s", "-k", "-t", opensLibrary ? "10" : "0", runtime.appendingPathComponent(monitorLock).path,
         "/bin/sh", idleMonitor.path,
-        "watch", runner.path, steam, steamExecutable.path, game.path, wineServer.path,
+        opensLibrary ? "library" : "deadlock", "watch", runner.path, steam,
+        steamExecutable.path, game.path, wineServer.path,
         launchLockURL.path, keepOpen.path,
     ]
     monitor.standardInput = FileHandle.nullDevice
@@ -159,7 +161,7 @@ if monitorSteam {
     do {
         try monitor.run()
     } catch {
-        let message = "Couldn’t monitor Deadlock’s Steam session. \(error.localizedDescription)\n"
+        let message = "Couldn’t monitor the Windows Steam session. \(error.localizedDescription)\n"
         try? log.write(contentsOf: Data(message.utf8))
     }
 }

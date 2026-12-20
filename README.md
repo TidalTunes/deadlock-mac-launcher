@@ -1,47 +1,52 @@
 # Windows Steam Launcher for Mac
 
-**Windows Steam.app** opens Valve’s Windows Steam Library so you can install, update, and launch games in Steam. **Deadlock.app** remains a one-click shortcut for Deadlock. Both apps use the same Windows Steam sign-in and library.
+This started as a way to play Deadlock on a Mac. It now runs Valve’s Windows Steam client through Wine, so you can install and play compatible Windows games from your Steam Library. **Deadlock.app** is still a one-click shortcut for Deadlock.
 
-Sikarugir Wine runs the Windows software under Rosetta. The template’s bundled DXMT translates Direct3D 10 and 11 to Metal. Game compatibility varies. The runtime was first verified with Deadlock on an Apple M4 Pro running macOS 15.6. [Sikarugir](https://github.com/Sikarugir-App/Sikarugir) · [DXMT](https://github.com/3Shain/dxmt)
+## Set up
 
-## Build the apps
+You’ll need an Apple silicon Mac with macOS 15 or later, a Steam account, and space for your games.
 
-Use the build script on an Apple silicon Mac with macOS 15 or later and the Xcode Command Line Tools.
+1. Install the Xcode Command Line Tools with `xcode-select --install` and Rosetta with `softwareupdate --install-rosetta` if you don’t already have them.
+2. Clone this repository and build the apps in Terminal.
 
-```sh
-./launcher/build.sh
-```
+   ```sh
+   git clone https://github.com/TidalTunes/deadlock-mac-launcher.git
+   cd deadlock-mac-launcher
+   ./launcher/build.sh
+   ```
 
-The script builds and locally signs both apps in the repository root. Open them there or copy them to `~/Applications`. They share the runtime and Steam installation in `~/Library/Application Support/Deadlock Launcher`.
+3. Complete the [one-time runtime setup](#one-time-runtime-setup) below. If you already have a working Deadlock launcher from this project, both apps use that same Windows Steam installation.
+4. Open **Windows Steam.app** from the repository folder, sign in, and install or play games from your Steam Library. Open **Deadlock.app** for a direct launch once Deadlock is installed. You can also copy both apps to `~/Applications`.
 
-Open **Windows Steam** to browse your Library. Use **Steam → Exit** in the Windows client to close that session. **Deadlock** opens directly with DirectX 11. After Deadlock exits, the shortcut gives Steam time to sync and closes a session it started when the default Steam library is idle. The cleanup also covers closing Steam’s window or quitting its process after a game. It gives Steam a chance to exit first and stops lingering Wine helpers in that session if needed. Opening **Windows Steam** keeps the shared session open for browsing, games, and downloads.
+After you exit your game, click **X** on the Windows Steam window or choose **Steam → Exit**. The launcher gives Steam time to sync and stops Wine if it lingers. Minimizing Steam keeps it open.
 
-## Recreate the local runtime
+## One-time runtime setup
 
-For a fresh setup, use Rosetta, a Steam account, and enough space for your games and their updates. The test installation used about 39 GB for Deadlock alone.
+1. Download the two runtime archives and [Valve’s Windows Steam installer](https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe) into `~/Downloads`.
+2. Run `shasum -a 256 ~/Downloads/WS12WineSikarugir10.0_8.tar.xz ~/Downloads/Template-1.0.26.tar.xz` and compare the output with the hashes below.
 
-Download these release assets and compare their SHA-256 hashes with `shasum -a 256 <file>` before extracting them.
+   | Download | SHA-256 |
+   | --- | --- |
+   | [Sikarugir Wine 10.0, revision 8](https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz) | `2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68` |
+   | [Template 1.0.26 with DXMT v0.80-244-g7c8dee1](https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.26.tar.xz) | `547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f` |
+3. Run these commands from the repository folder. Set `downloads` to the folder where you saved the files if you used a different location.
 
-| Asset | SHA-256 |
-| --- | --- |
-| [Sikarugir Wine 10.0, revision 8](https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_8.tar.xz) | `2a6bcf2a3bf13cddf825599b6bc1e3659cbf71e1282c6d77141a92f6ac8d4c68` |
-| [Template 1.0.26 with DXMT v0.80-244-g7c8dee1](https://github.com/Sikarugir-App/Template/releases/download/v1.0/Template-1.0.26.tar.xz) | `547ae98121ca80ce1c259eff44c4365d62c915ac47d5453e9480ef1f3f51eb9f` |
+   ```sh
+   downloads="$HOME/Downloads"
+   runtime="$HOME/Library/Application Support/Deadlock Launcher"
+   mkdir -p "$runtime/engine-10"
+   tar -xf "$downloads/WS12WineSikarugir10.0_8.tar.xz" -C "$runtime/engine-10"
+   tar -xf "$downloads/Template-1.0.26.tar.xz" -C "$runtime" \
+     Template-1.0.26.app/Contents/Frameworks \
+     Template-1.0.26.app/Contents/SharedSupport/renderer/dxmt
 
-Run these commands from the repository root. Set the archive paths and the path to [Valve’s Windows Steam installer](https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe) to match where you saved them.
+   WINEDLLOVERRIDES='mscoree,mshtml=' ./launcher/run-wine.sh wineboot --init
+   cp "$downloads/SteamSetup.exe" "$runtime/prefix/drive_c/SteamSetup.exe"
+   ./launcher/run-wine.sh 'C:\SteamSetup.exe' /S
+   ```
 
-```sh
-runtime="$HOME/Library/Application Support/Deadlock Launcher"
-mkdir -p "$runtime/engine-10"
-tar -xf WS12WineSikarugir10.0_8.tar.xz -C "$runtime/engine-10"
-tar -xf Template-1.0.26.tar.xz -C "$runtime" \
-  Template-1.0.26.app/Contents/Frameworks \
-  Template-1.0.26.app/Contents/SharedSupport/renderer/dxmt
+## Compatibility and logs
 
-WINEDLLOVERRIDES='mscoree,mshtml=' ./launcher/run-wine.sh wineboot --init
-cp SteamSetup.exe "$runtime/prefix/drive_c/SteamSetup.exe"
-./launcher/run-wine.sh 'C:\SteamSetup.exe' /S
-```
+Sikarugir Wine runs Windows software under Rosetta, and DXMT translates Direct3D 10 and 11 to Metal. Compatibility varies by game. Deadlock was verified on an Apple M4 Pro running macOS 15.6. [Sikarugir](https://github.com/Sikarugir-App/Sikarugir) · [DXMT](https://github.com/3Shain/dxmt)
 
-Open `Windows Steam.app`, sign in, then use your Library to install and play a game. For one-click Deadlock play, open `Deadlock.app` once Steam finishes installing it. Launch diagnostics are saved to `launcher.log` in the local runtime directory.
-
-The repository contains the launcher source and build instructions. Steam credentials, game files, and the downloaded runtime live on the Mac. The [Qabrix Deadlock compatibility project](https://github.com/Qabrix/deadlock-mac) informed the setup.
+Both apps use the Steam installation in `~/Library/Application Support/Deadlock Launcher`. Look there for `launcher.log` if a launch fails. The original setup drew on the [Qabrix Deadlock project](https://github.com/Qabrix/deadlock-mac).
